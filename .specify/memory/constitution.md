@@ -19,12 +19,15 @@ Estas são escolhas que mudam a arquitetura. Não avance sem fechá-las.
 | # | Decisão | Status | Detalhe |
 |---|---|---|---|
 | 1 | Estrutura de URL do white label | **Resolvida — subdomínio** (`supera.primeage.com.br`) | Permite theming (cores, logo, contraste) e isolamento de cache/cookies por cliente white label sem retrabalho quando o 2º cliente chegar. Implicação técnica registrada na seção 2.3. |
-| 2 | Autenticação do usuário final | Em aberto | Recomendação: WhatsApp passwordless (OTP via link único) gerando **token assinado (JWT) autoverificável**, não sessão de servidor — obrigatório dado o cenário de hospedagem distribuída (item 5). |
-| 3 | Origem dos dados de saldo/extrato/parceiros | Resolvida — ver Princípio 1 | Frontend nunca chama Guper direto; sempre via middleware FiftyMore na AWS. |
+| 2 | Autenticação do usuário final | Parcialmente resolvida | Confirmado em reunião com Guper: ativação inicial via QR code em sala de aula → opt-in simples → toda comunicação seguinte via WhatsApp com links/token. Endpoint Guper subjacente (`POST /api/connect/auth`) tem schema real não confirmado — ver item 10 e seção 3.3. |
+| 3 | Origem dos dados de saldo/extrato/parceiros | Resolvida — ver Princípio 1 e seção 3.1 | Frontend nunca chama Guper direto; sempre via middleware FiftyMore na AWS. Middleware calcula pontos e envia à Guper via API de evento externo. |
 | 4 | Prazo real vs. escopo | Em aberto | Full stack completo até Rio Innovation Week (início de agosto/26) vs. MVP com dados mockados enquanto o contrato de API middleware↔frontend não está fechado. Torna-se ainda mais crítico com o item 5. |
 | 5 | Hospedagem distribuída | **Resolvida — decisão registrada** | Middleware ("cérebro" da regra de resgate/ganho) em AWS. Frontend provavelmente na Hostinger, **fora** da infraestrutura AWS. Ver seção 2.4 para as implicações arquiteturais. |
 | 6 | Tipo de plano Hostinger (estático/SPA vs. VPS com Node) | Em aberto — assumindo estático/SPA por padrão | Determina se o frontend pode ter qualquer lógica de servidor própria (BFF) ou é 100% client-side puro chamando a API AWS diretamente do navegador. Confirmar com o time antes de travar a arquitetura de auth. |
 | 7 | Autoridade de DNS (Hostinger vs. Route 53) | Em aberto | Se a API AWS precisar de certificado ACM para um subdomínio (`api.primeage.com.br`), a validação DNS precisa ser gerenciável — decidir se a zona DNS fica no Hostinger ou migra para Route 53, mesmo com o site continuando hospedado no Hostinger. |
+| 8 | Estrutura para múltiplas unidades de um mesmo cliente (ex: Tijuca, Grajaú, Copacabana, Botafogo) | **Resolvida** | Unidade não é subdomínio — é atributo do usuário (área autenticada) e rota dentro do mesmo subdomínio (área pública). Ver seção 2.5. |
+| 9 | Identificação do cliente no ponto de resgate — QR code + Lambda vs. telefone informado no caixa | **Bloqueante — não resolvido** | Dois materiais do projeto descrevem fluxos diferentes. Ver seção 3.1 ("⚠️ Discrepância a resolver"). Precisa de confirmação explícita antes de especificar a tela de resgate. |
+| 10 | Schema real de `POST /api/connect/auth` da Guper — usuário/senha genérico ou credencial adaptada ao fluxo WhatsApp | **Bloqueante — não resolvido** | Levantamento de endpoints descreve como login usuário/senha, o que contradiz o fluxo 100% WhatsApp já combinado com a Guper. Ver seção 3.3. Obter o corpo exato da requisição antes de especificar o token de sessão (item 2). |
 
 ---
 
@@ -199,19 +202,181 @@ AWS. Isso muda o desenho de três formas concretas:
    middleware quebra o frontend silenciosamente até o próximo deploy manual de
    verificação.
 
+### 2.5 Múltiplas unidades dentro de um mesmo cliente white label
+
+**Distinção importante:** "unidade" (Tijuca, Grajaú, Copacabana, Botafogo) não é o mesmo
+conceito que "cliente white label". Subdomínio é reservado para clientes/marcas
+distintas (ex: Supera vs. um futuro cliente com identidade visual e contrato próprios).
+Unidade é um atributo dentro de um mesmo cliente — mesma marca, mesmo contrato (MOU),
+mesma identidade visual.
+
+**Modelo adotado:**
+
+| Camada | Unidade entra como | Exemplo de URL |
+|---|---|---|
+| Área autenticada (saldo, extrato, parceiros) | Atributo do usuário/sessão, resolvido pelo middleware — **não aparece na URL** | `supera.primeage.com.br/minha-conta` |
+| Área pública (mural, recados, vídeos, parceiros locais) | Rota dentro do mesmo app/subdomínio | `supera.primeage.com.br/tijuca`, `/grajau`, `/copacabana`, `/botafogo` |
+
+Motivos para não usar subdomínio por unidade:
+- As Pratas pertencem à pessoa, não à unidade — se o aluno migra de unidade, o saldo
+  não pode ficar "preso" a um subdomínio.
+- Evita multiplicar custo de SSL/DNS/theming (decisão que evitamos ao escolher path
+  para unidade) para um problema que não existe — não há identidade visual diferente
+  entre unidades da mesma rede.
+- Rotas por unidade são baratas de adicionar (nova linha numa tabela de unidades no
+  banco/config), o que é um argumento direto para a apresentação ao conselho da Supera
+  sobre escalar para mais unidades.
+
+Justificativa de negócio para a rota pública por unidade (não é só técnica):
+- Material físico (quadro de aviso) já mencionado em reunião como fixado por unidade,
+  com QR code apontando para conteúdo daquela unidade especificamente.
+- Comunidades de WhatsApp por unidade que crescem organicamente ("grupo Tijuca" →
+  "grupo Tijuca + Grajaú").
+
+**Implicação para o modelo de dados (seção 3):** a API do middleware precisa expor
+`unidade` como atributo do perfil do usuário (para filtrar parceiros por proximidade) e
+como parâmetro de consulta para o conteúdo público do mural/vídeos por unidade.
+
+**Não resolvido intencionalmente:** se a rede Supera expandir para franqueados de outros
+donos (fora das 4 unidades desta franqueada), a pergunta sobre subdomínio por unidade
+pode voltar a fazer sentido, porque nesse cenário cada franqueado pode ter contrato e
+até identidade visual próprios — mais parecido com "cliente white label" do que com
+"unidade". Revisar quando/se esse cenário se concretizar.
+
 ---
 
 ## 3. Modelo de dados e integração (contrato mínimo com o middleware)
+
+### 3.1 Modelo de integração confirmado com a Guper (reunião técnica 02/07/2026)
+
+Fonte: alinhamento entre FiftyMore (Marcelo, Ricardo) e Guper (Kim Lima, Roney Almeida).
+Confirma e detalha o Princípio 1.1.
+
+- **Guper é o "coração"**: processa saldo, extrato, CDP (cadastro/histórico do cliente) e
+  dispara mensagens WhatsApp. **Toda a inteligência dinâmica de negócio (regras por
+  faixa etária, intercâmbio geracional, regras específicas Prime Age) roda fora, na
+  camada FiftyMore/AWS** — não na Guper.
+- **Modelo de cálculo confirmado**: o middleware calcula o valor final de pontos
+  (considerando idade, tipo de transação, etc.) e envia para a Guper via **API de
+  "evento externo"**, que credita o saldo e dispara a régua de mensagens configurada.
+  A Guper não decide a regra de negócio — só registra o resultado e comunica.
+- **Conceito de "política" (policy)**: cada regra de onde/como um saldo pode ser usado é
+  modelada na Guper como uma política — define valor, restrições de uso (ex: pontos
+  ganhos no supermercado só resgatáveis no supermercado, ou política de intercâmbio
+  entre estabelecimentos). Relevante para o modelo de dados do middleware: cada
+  parceiro/categoria de resgate deve mapear para uma política Guper correspondente.
+- **Modelo de resgate confirmado: cupons**, não "desconto direto genérico". Cada
+  parceiro emite lotes de cupons de valor fixo (ex: 200 Pratas = cupom de 10% de
+  desconto no mercado); o parceiro solicita reposição de lote conforme consome. Mais
+  simples de entender pelo usuário e preserva a margem individual de cada lojista.
+- **Identificação do cliente no estabelecimento parceiro — CONFIRMADO NA REUNIÃO
+  COMO SIMPLES, SEM QR CODE**: a Guper suporta telefone, e-mail ou CPF como
+  identificador. Para este público, **telefone foi o identificador recomendado** (Ricardo)
+  — CPF é pouco lembrado de cabeça, e-mail não é confiável. O WhatsApp envia esse
+  identificador na própria mensagem, e o cliente informa verbalmente/digitado no caixa
+  do estabelecimento. **Não há menção, nesta reunião, a leitura de QR code no PDV.**
+- **Ativação inicial via WhatsApp com opt-in**: a base de 570 alunos será "tombada"
+  (carregada em lote) — não há autocadastro. A primeira ativação ocorre em sala de
+  aula/evento físico, com QR code apontando para um formulário de opt-in simples
+  (nome + confirmação). A partir daí, toda comunicação segue via WhatsApp com links.
+- **APIs disponíveis na Guper** (confirmar detalhes em
+  https://developers.guper.co/pt-BR/api-reference/): consulta de saldo, resgate de
+  saldo, forçar acúmulo (evento externo), extrato/reward balance, consulta/criação de
+  cliente (CDP), API de formulário (dispara campanha ao submeter), configuração de
+  campanhas e políticas, templates de WhatsApp.
+- **Observação prática**: a documentação da Guper foi descrita pelo próprio time deles
+  como preparada para ser lida por ferramentas de IA (ex: apontar um agente como
+  Claude Code diretamente para a doc ao especificar o contrato de API do middleware).
+
+### ⚠️ Discrepância a resolver — QR code vs. identificação por telefone
+
+O material de pitch (`_2026-07-07__03_Supera_Prime_Age.pdf`, slides "Protetor de
+Margem" e "Arquitetura da Confiança") descreve um fluxo de **QR code escaneado no
+PDV**, com validação de idade via AWS Lambda e anonimização criptografada do CPF no
+próprio QR. A reunião técnica com a Guper (02/07/2026) descreve um fluxo mais simples
+e já nativo da plataforma: **identificação por telefone informado no caixa**, sem QR
+nem Lambda de validação.
+
+Estes são dois desenhos técnicos diferentes para o mesmo problema. Não está claro nos
+materiais qual é o plano real para o piloto da Tijuca — se o QR/Lambda é uma visão de
+produto para fase futura (mais robusta, mas não construída ainda) ou se ficou
+desatualizado frente ao que a Guper efetivamente oferece pronto. **Recomendação:
+confirmar explicitamente com Marcelo/Roney qual fluxo vale para os 570 alunos do
+piloto antes de especificar a tela de "consulta de parceiros" e qualquer lógica de
+identificação no frontend** — construir os dois seria retrabalho desnecessário.
+
+### 3.2 Escopo de parceiros no piloto — só resgate, não acúmulo
+
+Confirmado na reunião: *"Esse parceiro só resgata, não vai dar ponto para ninguém"*.
+No piloto da Tijuca, os 15 parceiros já mapeados são **exclusivamente pontos de
+resgate** (o aluno troca Pratas por cupom). O acúmulo de Pratas nesta fase vem
+inteiramente de dentro do SUPERA (mensalidade em dia, matrícula, indicação, frequência,
+notas). O modelo de "cross" — ganhar pontos comprando no parceiro e gastando no
+SUPERA, e vice-versa — é visão de fase 2+, não do piloto.
+
+**Implicação para a seção 2.2:** a tela "parceiros para troca de pontos" no piloto exibe
+apenas opções de resgate (cupons), não indica que o aluno "ganha" pontos comprando
+nesses estabelecimentos. Evitar copy que sugira acúmulo em parceiros nesta fase, para
+não gerar expectativa que ainda não existe.
+
+### 3.3 Mapeamento de endpoints Guper identificados (levantamento — requer validação)
+
+Levantamento feito diretamente na documentação da Guper (não verificado por mim de forma
+independente, já que o site bloqueia acesso automatizado — ver seção 8). Documentado
+aqui como ponto de partida técnico, **não como contrato fechado**.
+
+| Necessidade | Endpoint Guper | Chamado por |
+|---|---|---|
+| Token de integração (app-level) | `GET /api/connect/token` (Connect > API > Get-token), autenticado com `x-guper-apikey` + `x-guper-apisecret` | Middleware — deve ser **cacheado e renovado**, não solicitado a cada requisição do usuário |
+| Login do usuário final | `POST /api/connect/auth` (Connect > User > Auth) → retorna `personId` | Middleware — **ver ⚠️ abaixo, schema real do corpo da requisição não confirmado** |
+| Sessão de longa duração (opcional) | `GET /api/connect/authToken/byPerson/{personId}` (token de 30 dias) | Middleware, uso interno — nunca repassar este token ao frontend |
+| Checar se login está ativo | `GET /api/connect/user/{personId}` (campo `disabledAt`) | Middleware |
+| Dados cadastrais (nome, e-mail, telefone) | `GET /api/register/person/{idPerson}` (Register > Pessoa > Get) | Middleware |
+| Saldo consolidado | `GET /api/loyalty/report/rewardBalances/person/{person}` — retorna `total`, `available`, `expired`, `canceled`, `used`, e `byWallet` com tipo `point` ou `monetary` | Middleware |
+| Extrato (inferido, sem endpoint literal "extrato") | `GET /api/loyalty/cards/full` (Loyalty > Cartões > Card-full-data) — array `flow` por card, com filtro `q[customerId][operator]=value` e paginação `p`/`e` | Middleware |
+| Detalhe de uma transação específica | `GET /api/loyalty/transaction/{TID}` | Middleware, sob demanda |
+
+**Achado positivo a validar:** o campo `byWallet` distinguindo `point` vs. `monetary`
+mapeia naturalmente para a distinção já prevista no projeto entre **Pratas** (pontos) e
+**Cashback** (dinheiro) — se confirmado com dado real de sandbox, evita reinventar essa
+separação na camada FiftyMore.
+
+**⚠️ Não confirmado — verificar antes de fechar a arquitetura de autenticação:**
+O levantamento descreve `POST /api/connect/auth` como login por usuário/senha. Isso
+contradiz o que ficou definido na reunião técnica com a Guper (ativação via QR code em
+sala de aula, base pré-carregada sem autocadastro, comunicação 100% via WhatsApp — sem
+menção a senha). Duas leituras possíveis:
+1. O endpoint aceita usuário/senha de fato, e o middleware precisa gerar uma "senha"
+   internamente (ex: PIN único enviado por WhatsApp, usado como credencial descartável
+   por trás da cena) — o fluxo visível ao usuário continua sendo só WhatsApp.
+2. A descrição "usuário/senha" é uma generalização de quem levantou o endpoint, sem
+   confirmar o schema real do corpo da requisição — o campo pode aceitar telefone +
+   código de verificação ou outro par de credenciais.
+**Ação necessária:** obter o schema exato (`request body`) de `POST /api/connect/auth`
+antes de especificar tecnicamente o token de sessão (item #2 da seção 0).
+
+**Nota de escopo:** nenhum endpoint listado acima carrega o conceito de `unidade`
+(Tijuca, Grajaú etc.) — é esperado, já que unidade é um conceito exclusivo da FiftyMore,
+não da Guper. O middleware precisa manter sua própria tabela de mapeamento
+`personId (Guper) → unidade (FiftyMore)`, não pode depender da Guper para isso.
+
+**Nota de arquitetura:** o "backend próprio (BFF)" mencionado neste levantamento **não é
+uma camada nova** — é o mesmo middleware FiftyMore/AWS já definido no Princípio 1.1 e na
+seção 2.4. Evitar interpretar como uma terceira camada de backend a ser construída.
+
+### 3.4 Contrato mínimo esperado do middleware para o frontend
 
 O frontend deve poder consumir, via API do middleware FiftyMore (nunca Guper direto):
 
 | Recurso | Método esperado | Observação |
 |---|---|---|
-| Autenticação | Iniciar sessão via token recebido por WhatsApp | Token de curta duração, single-use ou com expiração curta |
-| Saldo atual | GET saldo do usuário autenticado | Exibir em Pratas, não em "pontos" |
-| Extrato/movimentações | GET lista paginada, com tipo (acúmulo/resgate), origem, data | Paginação simples, sem infinite scroll agressivo |
-| Lista de parceiros | GET parceiros ativos, com categoria de frequência | Pode ser cacheado (não é dado sensível por usuário) |
-| Conteúdo do mural/vídeos | GET conteúdo da unidade | Pode vir de CMS separado, não necessariamente da Guper |
+| Autenticação | Iniciar sessão via token recebido por WhatsApp | Token de curta duração, single-use ou com expiração curta. Ver ⚠️ na seção 3.3 sobre o schema real do login Guper por trás |
+| Perfil do usuário | GET dados básicos do usuário autenticado, incluindo `unidade` | `unidade` resolvida via tabela própria do middleware, não via Guper |
+| Saldo atual | GET saldo do usuário autenticado | Exibir em Pratas (wallet `point`) e Cashback (wallet `monetary`) separadamente, se aplicável |
+| Extrato/movimentações | GET lista paginada, com tipo (acúmulo/resgate), origem, data | Baseado no array `flow` de `cards/full` da Guper — paginação simples, sem infinite scroll agressivo |
+| Lista de parceiros | GET parceiros ativos, filtrados por `unidade`, com categoria de frequência e tipo (resgate/acúmulo) | No piloto, todos os parceiros retornam tipo "resgate". Campo já deve existir no schema para suportar acúmulo em fase futura sem quebrar o contrato |
+| Cupons disponíveis por parceiro | GET valor/regra do cupom (ex: "200 Pratas = 10% off") | Mapeado a uma política Guper por trás |
+| Conteúdo do mural/vídeos | GET conteúdo por `unidade` | Pode vir de CMS separado, não necessariamente da Guper |
 
 Este contrato precisa ser validado e formalizado com a consultoria AWS antes da
 implementação — está listado no seu projeto como pré-requisito pendente.
@@ -266,3 +431,20 @@ Tom: acolhedor, direto, sem infantilizar. Evitar excesso de emojis ou linguagem
 Qualquer mudança nos princípios da seção 1 exige aprovação explícita de Ricardo. Mudanças
 de conteúdo (seções 2, 5) podem ser propostas por qualquer membro do time, mas registradas
 com data e motivo nesta versão do arquivo.
+
+---
+
+## 8. Referências externas
+
+- **Documentação de APIs da Guper:** https://developers.guper.co/pt-BR/api-reference/
+  Consultar ao especificar o contrato de API do middleware (seção 3) — endpoints de
+  autenticação, consulta de saldo/extrato, webhooks de acúmulo/resgate. Nota: o site
+  bloqueia acesso automatizado (robots.txt), então precisa ser consultado manualmente
+  por alguém do time, não por ferramenta de IA com fetch automático. Segundo o próprio
+  time da Guper, a documentação foi estruturada para ser lida por agentes de IA (ex:
+  Claude Code) ao especificar chamadas.
+- **Reunião de alinhamento técnico FiftyMore x Guper (02/07/2026):** base da seção 3.1
+  deste documento — confirma modelo de integração (evento externo, políticas, cupons)
+  e identificação por telefone no ponto de resgate. Fonte:
+  `_2026-07-02__Alinhamento_Fift_More_x_Guper_Kim__Marcelo__Ricardo__Roney.pdf`.
+
