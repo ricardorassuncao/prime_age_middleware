@@ -1,9 +1,9 @@
 # Constitution — Site Prime Age & Portal White Label Supera
 
-**Versão:** 0.3 (revisão após eliminação da área autenticada — 13/07/2026)
+**Versão:** 0.1 (rascunho para validação)
 **Owner:** Ricardo Ramos Assunção (FiftyMore)
 **Escopo:** `primeage.com.br` (institucional) + camada white label do cliente Supera
-**Última atualização:** 2026-07-13
+**Última atualização:** 2026-07-10
 
 > Este documento é a fonte de verdade para qualquer pessoa ou agente (humano ou IA) que
 > desenvolva, revise ou dê manutenção nestas páginas. Em caso de conflito entre um pedido
@@ -18,17 +18,16 @@ Estas são escolhas que mudam a arquitetura. Não avance sem fechá-las.
 
 | # | Decisão | Status | Detalhe |
 |---|---|---|---|
-| 1 | Estrutura de URL do white label | **Reaberta para reconsideração (13/07/2026)** | Motivo original (isolamento de cookie/sessão por cliente) não existe mais, já que não há autenticação no frontend (ver item 2). Argumentos que ainda sustentam subdomínio: (a) theming por cliente branco — hoje replicável via path também, argumento mais fraco; (b) possibilidade futura de um cliente apontar domínio próprio via CNAME para seu subdomínio Prime Age — só viável com subdomínio, não com path. Contra: custo de SSL wildcard + coordenação DNS (item 7) fica proporcionalmente mais caro para um site agora simples/estático. Decisão pendente de confirmação explícita de Ricardo. |
-| 2 | Autenticação do usuário final | **Resolvida por eliminação (13/07/2026)** | Não haverá login nem sessão autenticada no frontend. Saldo, extrato e resgate via WhatsApp/Guper nativo. Ver Princípio 1.2. |
-| 3 | Origem dos dados de saldo/extrato/parceiros | Resolvida — ver Princípio 1 e seção 3.1 | Frontend nunca chama Guper direto; sempre via middleware FiftyMore na AWS. Middleware calcula pontos e envia à Guper via API de evento externo. Saldo/extrato deixam de ser consumidos pelo frontend (ver item 2). |
-| 4 | Prazo real vs. escopo | Em aberto — porém escopo do frontend caiu bastante | Full stack completo até Rio Innovation Week (início de agosto/26) vs. MVP com dados mockados. A eliminação da área logada reduz risco de prazo, mas ainda depende do contrato de API middleware↔Guper para o mural/parceiros. |
+| 1 | Estrutura de URL do white label | **Resolvida — subdomínio** (`supera.primeage.com.br`) | Permite theming (cores, logo, contraste) e isolamento de cache/cookies por cliente white label sem retrabalho quando o 2º cliente chegar. Implicação técnica registrada na seção 2.3. |
+| 2 | Autenticação do usuário final | Parcialmente resolvida | Confirmado em reunião com Guper: ativação inicial via QR code em sala de aula → opt-in simples → toda comunicação seguinte via WhatsApp com links/token. Endpoint Guper subjacente (`POST /api/connect/auth`) tem schema real não confirmado — ver item 10 e seção 3.3. |
+| 3 | Origem dos dados de saldo/extrato/parceiros | Resolvida — ver Princípio 1 e seção 3.1 | Frontend nunca chama Guper direto; sempre via middleware FiftyMore na AWS. Middleware calcula pontos e envia à Guper via API de evento externo. |
+| 4 | Prazo real vs. escopo | Em aberto | Full stack completo até Rio Innovation Week (início de agosto/26) vs. MVP com dados mockados enquanto o contrato de API middleware↔frontend não está fechado. Torna-se ainda mais crítico com o item 5. |
 | 5 | Hospedagem distribuída | **Resolvida — decisão registrada** | Middleware ("cérebro" da regra de resgate/ganho) em AWS. Frontend provavelmente na Hostinger, **fora** da infraestrutura AWS. Ver seção 2.4 para as implicações arquiteturais. |
-| 6 | Tipo de plano Hostinger (estático/SPA vs. VPS com Node) | Em aberto, porém menos crítico agora | Sem área autenticada, a exigência de BFF no frontend cai bastante — um site estático simples atende. Ainda vale confirmar o plano para decidir se algo além de HTML/CSS/JS estático é necessário. |
+| 6 | Tipo de plano Hostinger (estático/SPA vs. VPS com Node) | Em aberto — assumindo estático/SPA por padrão | Determina se o frontend pode ter qualquer lógica de servidor própria (BFF) ou é 100% client-side puro chamando a API AWS diretamente do navegador. Confirmar com o time antes de travar a arquitetura de auth. |
 | 7 | Autoridade de DNS (Hostinger vs. Route 53) | Em aberto | Se a API AWS precisar de certificado ACM para um subdomínio (`api.primeage.com.br`), a validação DNS precisa ser gerenciável — decidir se a zona DNS fica no Hostinger ou migra para Route 53, mesmo com o site continuando hospedado no Hostinger. |
-| 8 | Estrutura para múltiplas unidades de um mesmo cliente (ex: Tijuca, Grajaú, Copacabana, Botafogo) | **Resolvida** | Unidade não é subdomínio — é atributo de rota/conteúdo público (mural, parceiros). Ver seção 2.5. |
-| 9 | Identificação do cliente no ponto de resgate — QR code + Lambda vs. telefone informado no caixa | **Encaminhado para QR code, não 100% fechado** | Reunião de 13/07/2026 menciona "código de resposta rápida" (QR code) para validar desconto e debitar saldo — reverte a indicação anterior de identificação por telefone (reunião de 02/07). Fonte é resumo condensado, não transcrição completa. Confirmar antes de especificar qualquer tela/lógica de leitura de QR. Ver seção 3.1. |
-| 10 | Schema real de `POST /api/connect/auth` da Guper | **Moot — não aplicável** | Sem login no frontend (item 2), este endpoint não precisa mais ser especificado para uso do frontend. Pode ainda ser relevante para a Guper internamente, fora do escopo deste documento. |
-| 11 | Significado exato de "sistema de integração" e "infraestrutura de serviços web" (termos usados no resumo da reunião de 13/07) | Em aberto — suposição registrada | Assumindo "sistema de integração" = Guper e "infraestrutura de serviços web" = AWS, mas o resumo é vago e pode estar mascarando qual sistema faz o quê. Confirmar antes de tomar decisão de arquitetura baseada nesses termos. |
+| 8 | Estrutura para múltiplas unidades de um mesmo cliente (ex: Tijuca, Grajaú, Copacabana, Botafogo) | **Resolvida** | Unidade não é subdomínio — é atributo do usuário (área autenticada) e rota dentro do mesmo subdomínio (área pública). Ver seção 2.5. |
+| 9 | Identificação do cliente no ponto de resgate — QR code + Lambda vs. telefone informado no caixa | **Bloqueante — não resolvido** | Dois materiais do projeto descrevem fluxos diferentes. Ver seção 3.1 ("⚠️ Discrepância a resolver"). Precisa de confirmação explícita antes de especificar a tela de resgate. |
+| 10 | Schema real de `POST /api/connect/auth` da Guper — usuário/senha genérico ou credencial adaptada ao fluxo WhatsApp | **Bloqueante — não resolvido** | Levantamento de endpoints descreve como login usuário/senha, o que contradiz o fluxo 100% WhatsApp já combinado com a Guper. Ver seção 3.3. Obter o corpo exato da requisição antes de especificar o token de sessão (item 2). |
 
 ---
 
@@ -58,27 +57,18 @@ frontend como atalho temporário, isso deve ser:
 1. Documentado explicitamente como dívida técnica com data de expiração.
 2. Aprovado por escrito por Ricardo, não assumido silenciosamente por quem codar.
 
-### 1.2 Não há mais área autenticada no frontend (decisão de 13/07/2026)
+### 1.2 Toda tela que exibe dado pessoal exige sessão autenticada
+Nenhuma tela de saldo, extrato ou histórico é acessível sem um token de sessão válido,
+originado do fluxo WhatsApp. Nunca inferir identidade por QR code sozinho, CPF na URL,
+ou qualquer parâmetro adivinhável.
 
-**Atualização importante:** ficou definido em reunião de 13/07/2026 que **toda a
-comunicação do aluno com saldo, extrato e resgate de cupom acontece via WhatsApp**,
-usando a camada nativa da Guper (incluindo a IA conversacional dela, já confirmada na
-reunião técnica de 02/07). **Não haverá login, sessão autenticada ou exibição de dado
-pessoal (saldo, extrato) no frontend do Prime Age/Supera.**
-
-Isso substitui o desenho anterior deste documento (que prescrevia JWT, token de sessão
-via WhatsApp, e telas de saldo/extrato no site). O princípio de segurança abaixo
-permanece registrado por precaução — caso alguma tela de dado pessoal seja reintroduzida
-no futuro — mas **não se aplica a nenhuma tela prevista hoje**:
-
-> Se, no futuro, qualquer tela do frontend voltar a exibir dado pessoal (saldo, extrato,
-> histórico), ela exige sessão autenticada por token autoverificável (JWT), nunca por QR
-> code sozinho, CPF na URL ou parâmetro adivinhável — e nunca por estado de servidor do
-> lado do frontend, dado o cenário de hospedagem distribuída (Hostinger + AWS).
-
-**Implicação direta:** os itens #2 e #10 da tabela de decisões (seção 0) ficam
-resolvidos por eliminação do problema, não por especificação de solução — não é mais
-necessário desenhar token, expiração ou schema de login.
+Dado o cenário de hospedagem distribuída, essa sessão **não pode depender de estado
+guardado num servidor do lado do frontend** (porque, no cenário padrão assumido, não há
+servidor do frontend — é conteúdo estático/SPA servido pela Hostinger). O token deve ser
+**autoverificável** (ex: JWT assinado pelo middleware), com expiração curta, enviado em
+cada chamada à API. Nenhum segredo de longa duração (API key fixa, credencial de
+serviço) pode existir no código do frontend, porque tudo que roda no navegador é
+publicamente legível.
 
 ### 1.3 Acessibilidade não é feature, é requisito de aceite
 O público-alvo (perfil mapeado: 89% feminino, 67-82 anos, adaptação digital variável)
@@ -121,39 +111,32 @@ Conteúdo mínimo:
 Público: leigo/curioso a decisor de negócio. Não precisa seguir os requisitos de
 acessibilidade extrema da seção 4 (mas deve seguir WCAG AA como boa prática padrão).
 
-### 2.2 `supera.primeage.com.br` — portal público do aluno (sem login)
-Objetivo revisado após a decisão de 13/07/2026: **não é mais uma "área do aluno"
-autenticada** — é uma página pública informativa e de apoio, sem exibir dado pessoal de
-ninguém. Saldo, extrato e resgate de cupom acontecem inteiramente via WhatsApp
-(camada nativa Guper). O banner "Parceiros" da página institucional aponta para este
-subdomínio.
+### 2.2 `supera.primeage.com.br` — portal operacional do aluno
+Objetivo: ferramenta de uso real pelo aluno 50+ do SUPERA. Este é o ambiente crítico em
+termos de acessibilidade e segurança. O banner "Parceiros" da página institucional aponta
+para este subdomínio.
 
-Conteúdo mínimo (revisado):
+Conteúdo mínimo (conforme pedido + material de reunião):
 - **Identidade visual do SUPERA** ("cara e cores do SUPERA" — já definido em reunião como
   requisito do white label), mantendo o motor técnico Prime Age por trás.
 - **Painel de recados / publicações** — mural simples, estático ou vindo de um CMS leve,
   para avisos da unidade.
 - **Links de vídeo** — conteúdo educativo/institucional (ex: boas-vindas, explicação de
-  como funciona o programa), sem exigir download de app.
-- **Diretório público de parceiros** — organizado por frequência de uso, replicando a
+  parceiros), sem exigir download de app.
+- **Saldo de Pratas** — card em destaque, fonte grande, atualizado via middleware.
+- **Extrato/movimentações** — lista simples de acúmulos e resgates, com data e origem
+  (aula, compra, indicação, etc.), linguagem não-técnica.
+- **Parceiros para troca de pontos** — organizados por frequência de uso, replicando a
   lógica já definida em reunião:
   - Alta frequência (diário): padaria, farmácia, pet shop.
   - Média frequência (semanal): hortifrúti, supermercado.
   - Baixa frequência (mensal): ótica, laboratório, cinema, cafeteria.
-  Cada parceiro exibe: nome, categoria, tipo de benefício disponível, distância/local
-  físico se relevante. **Este diretório é público e genérico — não mostra saldo, cupom
-  ou qualquer dado do usuário específico**, por isso não exige autenticação nem viola o
-  Princípio 1.2.
-- **Chamada clara para o WhatsApp** como único canal para consultar saldo, extrato e
-  resgatar cupons — ex: botão/link "Fale com a gente no WhatsApp para ver seus pontos".
+  Cada parceiro exibe: nome, categoria, desconto/benefício aplicável, distância/local
+  físico se relevante.
 
-Removido desta fase (substituído por WhatsApp): card de saldo, tela de extrato,
-qualquer fluxo de login. Se precisar reintroduzir no futuro, revisar o Princípio 1.2.
-
-Fora de escopo nesta fase: resgate transacional diretamente pelo site — o resgate
-acontece no PDV, provavelmente via código de resposta rápida (QR code), conforme
-indicado na reunião de 13/07/2026 (ver ⚠️ na seção 3.1, que reavalia a discrepância
-anterior entre QR code e identificação por telefone).
+Fora de escopo nesta fase (a menos que revisado): resgate transacional (efetivar troca
+de pontos) diretamente pelo site — a reunião indica que o resgate acontece no PDV via
+QR code; o site é consulta, não checkout.
 
 ### 2.3 Implicações técnicas da decisão de subdomínio (item 1)
 
@@ -314,17 +297,13 @@ próprio QR. A reunião técnica com a Guper (02/07/2026) descreve um fluxo mais
 e já nativo da plataforma: **identificação por telefone informado no caixa**, sem QR
 nem Lambda de validação.
 
-Estes são dois desenhos técnicos diferentes para o mesmo problema. **Atualização de
-13/07/2026:** o resumo da reunião mais recente indica *"código de resposta rápida"*
-(QR code) como mecanismo de validação de desconto e débito de saldo — o que aponta
-para o modelo do pitch deck, não o modelo de telefone discutido em 02/07 com o Roney.
-**Status: encaminhado para QR code, mas não totalmente fechado** — esta informação vem
-de um resumo condensado, não da transcrição completa da reunião de 13/07. Antes de
-especificar a tela de identificação no PDV ou qualquer lógica de leitura de QR no
-frontend/backoffice, **confirmar explicitamente se o "código de resposta rápida"
-mencionado é de fato QR code escaneado (como no pitch deck) e se ainda envolve
-validação de idade via Lambda, ou se é uma simplificação diferente das duas descrições
-anteriores.**
+Estes são dois desenhos técnicos diferentes para o mesmo problema. Não está claro nos
+materiais qual é o plano real para o piloto da Tijuca — se o QR/Lambda é uma visão de
+produto para fase futura (mais robusta, mas não construída ainda) ou se ficou
+desatualizado frente ao que a Guper efetivamente oferece pronto. **Recomendação:
+confirmar explicitamente com Marcelo/Roney qual fluxo vale para os 570 alunos do
+piloto antes de especificar a tela de "consulta de parceiros" e qualquer lógica de
+identificação no frontend** — construir os dois seria retrabalho desnecessário.
 
 ### 3.2 Escopo de parceiros no piloto — só resgate, não acúmulo
 
@@ -385,27 +364,22 @@ não da Guper. O middleware precisa manter sua própria tabela de mapeamento
 uma camada nova** — é o mesmo middleware FiftyMore/AWS já definido no Princípio 1.1 e na
 seção 2.4. Evitar interpretar como uma terceira camada de backend a ser construída.
 
-### 3.4 Contrato mínimo esperado do middleware para o frontend (revisado — sem login)
+### 3.4 Contrato mínimo esperado do middleware para o frontend
 
-**Atualização de 13/07/2026:** como não há mais área autenticada, a maior parte do
-contrato original (saldo, extrato, perfil autenticado) deixa de ser responsabilidade do
-frontend. O frontend só precisa de **conteúdo público**:
+O frontend deve poder consumir, via API do middleware FiftyMore (nunca Guper direto):
 
 | Recurso | Método esperado | Observação |
 |---|---|---|
-| Diretório de parceiros | GET parceiros ativos, filtrados por `unidade`, com categoria de frequência e tipo (resgate/acúmulo) | Público, sem dado pessoal. No piloto, todos retornam tipo "resgate" |
+| Autenticação | Iniciar sessão via token recebido por WhatsApp | Token de curta duração, single-use ou com expiração curta. Ver ⚠️ na seção 3.3 sobre o schema real do login Guper por trás |
+| Perfil do usuário | GET dados básicos do usuário autenticado, incluindo `unidade` | `unidade` resolvida via tabela própria do middleware, não via Guper |
+| Saldo atual | GET saldo do usuário autenticado | Exibir em Pratas (wallet `point`) e Cashback (wallet `monetary`) separadamente, se aplicável |
+| Extrato/movimentações | GET lista paginada, com tipo (acúmulo/resgate), origem, data | Baseado no array `flow` de `cards/full` da Guper — paginação simples, sem infinite scroll agressivo |
+| Lista de parceiros | GET parceiros ativos, filtrados por `unidade`, com categoria de frequência e tipo (resgate/acúmulo) | No piloto, todos os parceiros retornam tipo "resgate". Campo já deve existir no schema para suportar acúmulo em fase futura sem quebrar o contrato |
+| Cupons disponíveis por parceiro | GET valor/regra do cupom (ex: "200 Pratas = 10% off") | Mapeado a uma política Guper por trás |
 | Conteúdo do mural/vídeos | GET conteúdo por `unidade` | Pode vir de CMS separado, não necessariamente da Guper |
-| Link/CTA para WhatsApp | Não é API — é um link direto (`wa.me/...` ou número configurado) | Ponto único de entrada para saldo, extrato e resgate |
 
-**Os endpoints de saldo/extrato/login mapeados na seção 3.3 (reward-balances, cards/full,
-connect/auth) continuam relevantes — mas para a Guper consumir internamente via sua
-própria IA de WhatsApp, não para o middleware expor a um frontend nosso.** O middleware
-segue precisando falar com a Guper para configurar campanhas, políticas e enviar eventos
-de acúmulo calculados (Princípio 1.1) — isso não muda. O que muda é que **não existe
-mais a ponta "frontend consulta saldo via nosso middleware"**.
-
-Este contrato simplificado ainda precisa ser validado com a consultoria AWS, mas o
-escopo de trabalho do frontend cai substancialmente com esta decisão.
+Este contrato precisa ser validado e formalizado com a consultoria AWS antes da
+implementação — está listado no seu projeto como pré-requisito pendente.
 
 ---
 
@@ -418,9 +392,7 @@ Baseado em WCAG 2.1 AA e nos requisitos já levantados nos materiais do projeto:
 - [ ] Fonte-base do corpo do texto **≥ 18px** (evitar fontes pequenas por padrão).
 - [ ] Alvos de toque (botões, links) **mínimo 48x48dp**.
 - [ ] Sem dependência de hover — tudo funcional por toque/clique direto.
-- [ ] ~~Sem timeout agressivo de sessão~~ — não aplicável, não há mais sessão autenticada
-      no frontend (ver Princípio 1.2). Reativar este item se dado pessoal voltar a ser
-      exibido no site no futuro.
+- [ ] Sem timeout agressivo de sessão sem aviso prévio e opção de estender.
 - [ ] Linguagem simples, frases curtas, sem jargão técnico ("saldo" em vez de "balance",
       "trocar pontos" em vez de "resgatar via marketplace").
 - [ ] Compatibilidade com leitor de tela (labels em botões e imagens, ordem de foco
@@ -475,16 +447,4 @@ com data e motivo nesta versão do arquivo.
   deste documento — confirma modelo de integração (evento externo, políticas, cupons)
   e identificação por telefone no ponto de resgate. Fonte:
   `_2026-07-02__Alinhamento_Fift_More_x_Guper_Kim__Marcelo__Ricardo__Roney.pdf`.
-- **Resumo de reunião de 13/07/2026:** base da decisão de eliminar a área autenticada do
-  frontend (Princípio 1.2) e da atualização sobre QR code no ponto de resgate (seção
-  3.1). Fonte: resumo condensado fornecido por Ricardo, não transcrição completa —
-  tratar com a mesma cautela indicada nos itens 9 e 11 da seção 0.
-
-**Itens mencionados no resumo de 13/07/2026 fora do escopo direto deste documento, mas
-que merecem registro para não se perderem:**
-- Procedimentos manuais de segurança para reversão de transações indevidas — relevante
-  para o backoffice/operação, não para o frontend público. Especificar em documento de
-  processo operacional separado.
-- Estratégia de escalabilidade futura com integração de comércio eletrônico — roadmap de
-  fase futura, não afeta a arquitetura do piloto. Revisar quando/se esse cenário avançar.
 
